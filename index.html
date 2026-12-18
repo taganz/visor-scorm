@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visor SCORM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#fbfbf2,#0d1c24);--panel:light-dark(#bfe3ee,#132a35);--ink:light-dark(#13242e,#e6f1f4);
+  --mut:light-dark(#4a5d68,#9db4bd);--line:light-dark(#9cc9d8,#24414e);--acc:#d6127e;--brown:light-dark(#a8551b,#e08a4c);
+  --card:light-dark(#ffffff,#10232c)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Overpass,system-ui,sans-serif;display:flex;flex-direction:column}
+button,label.btn{font:inherit;font-weight:600;font-size:15px;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+button:hover,label.btn:hover{border-color:var(--acc)}
+button:focus-visible,label.btn:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-weight:800;font-size:22px;margin:0;line-height:1.1;flex:1}
+header h1 small{display:block;font-weight:400;font-size:14px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+main{flex:1;display:grid;grid-template-columns:300px minmax(0,1fr);min-height:0}
+aside{border-right:1px solid var(--line);overflow:auto;padding:16px;display:flex;flex-direction:column;gap:20px}
+aside h2{font-size:14px;font-weight:800;margin:0 0 8px;color:var(--brown)}
+#toc{list-style:none;margin:0;padding:0}
+#toc ul{list-style:none;margin:0;padding-left:14px}
+#toc button{width:100%;justify-content:flex-start;text-align:left;border:0;background:none;padding:6px 8px;min-height:36px;font-weight:400;line-height:1.25}
+#toc button.on{background:var(--panel);font-weight:600;box-shadow:inset 3px 0 var(--acc)}
+#toc .grp{font-weight:600;font-size:14px;padding:6px 8px;color:var(--mut)}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:14px}
+dt{color:var(--mut)}dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+#log{font:12px/1.45 ui-monospace,monospace;max-height:260px;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+#log .set{color:var(--acc)}#log .err{color:#c0392b}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+#stage{position:relative;background:var(--bg)}
+iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}
+#drop{position:absolute;inset:0;display:grid;place-items:center;padding:24px}
+#zone{width:min(640px,100%);border:3px dashed var(--line);border-radius:20px;padding:48px 24px;text-align:center;background:var(--card);transition:border-color .15s,transform .15s}
+#zone.over{border-color:var(--acc);transform:scale(1.02)}
+#zone svg{width:96px;height:96px;color:var(--brown)}
+#zone h2{font-size:clamp(26px,4vw,40px);line-height:1.05;margin:12px 0 8px;font-weight:800}
+#zone p{color:var(--mut);margin:0 0 20px}
+#msg{margin-top:16px;font-weight:600;min-height:1.5em}
+#msg.err{color:#c0392b}
+progress{width:100%;height:10px;accent-color:var(--acc);margin-top:8px}
+body:not(.loaded) aside,body:not(.loaded) .when-loaded{display:none}
+body:not(.loaded) main{grid-template-columns:1fr}
+.badge{display:inline-block;font-size:12px;font-weight:800;padding:2px 8px;border-radius:99px;background:var(--acc);color:#fff;vertical-align:middle}
+@media(max-width:800px){main{grid-template-columns:1fr;grid-template-rows:minmax(60vh,1fr) auto}aside{order:2;border-right:0;border-top:1px solid var(--line)}}
+@media(prefers-reduced-motion:reduce){#zone{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Visor SCORM <small id="sub">Arrastra un paquete .zip para verlo</small></h1>
+  <label class="btn pri" for="file">Abrir paquete…<input type="file" id="file" accept=".zip,application/zip"></label>
+  <button id="reload" class="when-loaded" title="Volver a cargar la lección actual">Recargar</button>
+  <button id="full" class="when-loaded">Pantalla completa</button>
+  <button id="close" class="when-loaded">Cerrar</button>
+</header>
+<main>
+  <aside>
+    <section><h2>Contenido</h2><ul id="toc"></ul></section>
+    <section><h2>Estado <span id="ver" class="badge"></span></h2><dl id="state"></dl></section>
+    <section>
+      <div class="row"><button id="reset" title="Borra el progreso guardado de este paquete">Reiniciar progreso</button></div>
+    </section>
+    <section><h2>Llamadas a la API SCORM</h2><pre id="log"></pre></section>
+  </aside>
+  <div id="stage">
+    <div id="drop">
+      <div id="zone">
+        <svg viewBox="0 0 96 96" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14 34 48 18l34 16v40L48 90 14 74z"/><path d="M14 34l34 16 34-16M48 50v40"/><path d="M31 26l34 16v14" stroke-dasharray="4 4"/>
+        </svg>
+        <h2>Suelta aquí tu paquete SCORM</h2>
+        <p>Archivo .zip con <code>imsmanifest.xml</code> · SCORM 1.2 y 2004 · Todo se procesa en tu navegador, nada se sube.</p>
+        <label class="btn pri" for="file">Elegir archivo…</label>
+        <div id="msg" role="status"></div>
+        <progress id="prog" hidden max="1" value="0"></progress>
+      </div>
+    </div>
+    <iframe id="frame" hidden title="Contenido SCORM" allow="fullscreen; autoplay"></iframe>
+  </div>
+</main>
+
+<script src="jszip.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const CACHE = 'visor-scorm';
+const MIME = {html:'text/html',htm:'text/html',js:'text/javascript',mjs:'text/javascript',css:'text/css',json:'application/json',xml:'application/xml',xsd:'application/xml',txt:'text/plain',
+  png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',svg:'image/svg+xml',webp:'image/webp',ico:'image/x-icon',bmp:'image/bmp',
+  mp4:'video/mp4',webm:'video/webm',ogv:'video/ogg',mp3:'audio/mpeg',wav:'audio/wav',ogg:'audio/ogg',m4a:'audio/mp4',vtt:'text/vtt',
+  woff:'font/woff',woff2:'font/woff2',ttf:'font/ttf',otf:'font/otf',eot:'application/vnd.ms-fontobject',pdf:'application/pdf',swf:'application/x-shockwave-flash',wasm:'application/wasm'};
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const enc = p => p.split('/').map(s => encodeURIComponent(s)).join('/');
+
+let pkg = null;      // {id, key, title, version, items:[], base}
+let cur = null;      // SCO actual
+let swReady = null;
+
+if (location.protocol === 'file:' || !('serviceWorker' in navigator)) {
+  msg('Esta página debe abrirse desde un servidor (http://localhost o https). Mira el archivo LEEME.txt.', true);
+  document.querySelectorAll('label.btn').forEach(b => b.style.display = 'none');
+} else {
+  swReady = navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready);
+}
+
+function msg(t, err) { $('msg').textContent = t; $('msg').className = err ? 'err' : ''; }
+
+// ---------- Carga del ZIP ----------
+$('file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) load(f); });
+const zone = $('zone');
+for (const ev of ['dragenter','dragover']) document.addEventListener(ev, e => { e.preventDefault(); zone.classList.add('over'); });
+for (const ev of ['dragleave','drop']) document.addEventListener(ev, e => { e.preventDefault(); if (ev === 'drop' || !e.relatedTarget) zone.classList.remove('over'); });
+document.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) load(f); });
+
+async function load(file) {
+  if (!swReady) return;
+  closePkg();
+  msg('Leyendo ' + file.name + '…');
+  const prog = $('prog'); prog.hidden = false; prog.value = 0;
+  try {
+    await swReady;
+    const zip = await JSZip.loadAsync(file);
+    const files = Object.values(zip.files).filter(f => !f.dir && !/(^|\/)__MACOSX\//.test(f.name));
+    if (!files.length) throw new Error('El zip está vacío.');
+    const id = Date.now().toString(36);
+    const base = new URL('pkg/' + id + '/', location.href).href;
+    await caches.delete(CACHE);
+    const cache = await caches.open(CACHE);
+    let n = 0;
+    await Promise.all(files.map(async f => {
+      const blob = await f.async('blob');
+      const ext = (f.name.split('.').pop() || '').toLowerCase();
+      const type = MIME[ext] || 'application/octet-stream';
+      await cache.put(base + enc(f.name), new Response(blob, {headers: {'content-type': type + (/^text|json|xml|javascript/.test(type) ? '; charset=utf-8' : '')}}));
+      prog.value = ++n / files.length;
+      if (n % 25 === 0 || n === files.length) msg(`Descomprimiendo ${n} de ${files.length} archivos…`);
+    }));
+    const manifest = files.filter(f => /(^|\/)imsmanifest\.xml$/i.test(f.name)).sort((a, b) => a.name.length - b.name.length)[0];
+    let info;
+    if (manifest) info = parseManifest(await manifest.async('string'), manifest.name.replace(/[^/]*$/, ''));
+    else {
+      const start = files.map(f => f.name).filter(n => /(^|\/)(index|story|index_lms|launch|default)\.html?$/i.test(n)).sort((a, b) => a.length - b.length)[0];
+      if (!start) throw new Error('No se encuentra imsmanifest.xml ni un index.html en el zip.');
+      info = {title: file.name.replace(/\.zip$/i, ''), version: 'sin manifest', items: [{title: 'Inicio', href: start, id: 'inicio'}]};
+    }
+    const launchable = flat(info.items).filter(i => i.href);
+    if (!launchable.length) throw new Error('El manifest no contiene ninguna lección con href.');
+    pkg = {...info, id, base, key: 'visor-scorm:' + file.name + ':' + file.size};
+    prog.hidden = true; msg('');
+    document.body.classList.add('loaded');
+    $('sub').textContent = pkg.title + ' · ' + file.name;
+    $('ver').textContent = pkg.version;
+    renderToc();
+    launch(launchable[0]);
+  } catch (err) {
+    console.error(err);
+    prog.hidden = true;
+    msg('No se ha podido abrir: ' + (err.message || err), true);
+  }
+}
+
+function flat(items) { return items.flatMap(i => [i, ...flat(i.children || [])]); }
+
+function parseManifest(xmlText, dir) {
+  const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+  if (doc.querySelector('parsererror')) throw new Error('imsmanifest.xml no es un XML válido.');
+  const all = (el, name) => [...el.getElementsByTagNameNS('*', name)];
+  const kids = (el, name) => [...el.children].filter(c => c.localName === name);
+  const text = (el, name) => { const c = el && kids(el, name)[0]; return c ? c.textContent.trim() : ''; };
+  const sv = all(doc, 'schemaversion')[0]?.textContent || '';
+  const version = /1\.2/.test(sv) ? 'SCORM 1.2' : /2004|CAM 1\.3/i.test(sv) ? 'SCORM 2004' : /adlcp_rootv1p2/.test(xmlText) ? 'SCORM 1.2' : /adlcp_v1p3|adlcp_rootv1p3/.test(xmlText) ? 'SCORM 2004' : 'SCORM';
+  const root = doc.documentElement;
+  const xb = el => el?.getAttribute('xml:base') || el?.getAttributeNS('http://www.w3.org/XML/1998/namespace', 'base') || '';
+  const resources = {};
+  const resEl = kids(root, 'resources')[0];
+  for (const r of all(doc, 'resource')) {
+    const href = r.getAttribute('href');
+    if (href) resources[r.getAttribute('identifier')] = dir + xb(root) + xb(resEl) + xb(r) + href;
+  }
+  const orgs = kids(root, 'organizations')[0];
+  const orgList = orgs ? kids(orgs, 'organization') : [];
+  const org = orgList.find(o => o.getAttribute('identifier') === orgs.getAttribute('default')) || orgList[0];
+  const mk = el => {
+    const ref = el.getAttribute('identifierref');
+    let href = ref && resources[ref];
+    const params = el.getAttribute('parameters');
+    if (href && params) href += (params.startsWith('?') || params.startsWith('#') ? '' : (href.includes('?') ? '&' : '?')) + params.replace(/^\?/, href.includes('?') ? '' : '');
+    const launchData = kids(el, 'dataFromLMS')[0]?.textContent || kids(el, 'datafromlms')[0]?.textContent || '';
+    const mastery = kids(el, 'masteryscore')[0]?.textContent || '';
+    return {id: el.getAttribute('identifier') || href, title: text(el, 'title') || 'Sin título', href, launchData, mastery, children: kids(el, 'item').map(mk)};
+  };
+  let items = org ? kids(org, 'item').map(mk) : [];
+  if (!items.length) items = Object.entries(resources).slice(0, 1).map(([id, href]) => ({id, title: 'Inicio', href, children: []}));
+  return {title: text(org, 'title') || text(all(doc, 'general')[0], 'title') || 'Paquete SCORM', version, items};
+}
+
+function renderToc() {
+  const li = i => `<li>${i.href ? `<button data-id="${esc(i.id)}">${esc(i.title)}</button>` : `<div class="grp">${esc(i.title)}</div>`}${i.children?.length ? `<ul>${i.children.map(li).join('')}</ul>` : ''}</li>`;
+  $('toc').innerHTML = pkg.items.map(li).join('');
+}
+$('toc').addEventListener('click', e => {
+  const b = e.target.closest('button[data-id]'); if (!b) return;
+  const it = flat(pkg.items).find(i => i.id === b.dataset.id); if (it) launch(it);
+});
+
+// ---------- Datos persistentes por lección ----------
+function loadData(it) { try { return JSON.parse(localStorage.getItem(pkg.key + ':' + it.id)) || null; } catch { return null; } }
+function saveData() { if (!cur) return; try { localStorage.setItem(pkg.key + ':' + cur.item.id, JSON.stringify(cur.data)); } catch {} }
+
+function launch(it) {
+  finishCurrent();
+  prepare(it);
+  $('drop').hidden = true;
+  const f = $('frame'); f.hidden = false;
+  f.src = pkg.base + enc(it.href.split(/[?#]/)[0]) + (it.href.match(/[?#].*$/)?.[0] || '');
+}
+
+function prepare(it) {
+  const is12 = pkg.version === 'SCORM 1.2';
+  const saved = loadData(it);
+  const d = saved || {};
+  const resume = !!saved && (saved['cmi.core.exit'] === 'suspend' || saved['cmi.exit'] === 'suspend');
+  Object.assign(d, is12 ? {
+    'cmi.core.student_id': 'alumno-01', 'cmi.core.student_name': 'Alumno, Prueba', 'cmi.core.credit': 'credit',
+    'cmi.core.lesson_mode': 'normal', 'cmi.core.entry': resume ? 'resume' : (saved ? '' : 'ab-initio'),
+    'cmi.launch_data': it.launchData || '', 'cmi.student_data.mastery_score': it.mastery || '',
+    'cmi.core._children': 'student_id,student_name,lesson_location,credit,lesson_status,entry,score,total_time,lesson_mode,exit,session_time',
+    'cmi.core.score._children': 'raw,min,max', 'cmi.interactions._children': 'id,objectives,time,type,correct_responses,weighting,student_response,result,latency',
+    'cmi.objectives._children': 'id,score,status', 'cmi.student_data._children': 'mastery_score,max_time_allowed,time_limit_action',
+  } : {
+    'cmi.learner_id': 'alumno-01', 'cmi.learner_name': 'Alumno, Prueba', 'cmi.credit': 'credit', 'cmi.mode': 'normal',
+    'cmi.entry': resume ? 'resume' : (saved ? '' : 'ab-initio'), 'cmi.launch_data': it.launchData || '',
+    'cmi.completion_threshold': '', 'cmi.scaled_passing_score': '', 'cmi.time_limit_action': 'continue,no message',
+    'cmi.score._children': 'scaled,raw,min,max',
+    'cmi.interactions._children': 'id,type,objectives,timestamp,correct_responses,weighting,learner_response,result,latency,description',
+    'cmi.objectives._children': 'id,score,success_status,completion_status,progress_measure,description',
+  });
+  const dflt = is12 ? {'cmi.core.lesson_status': 'not attempted', 'cmi.core.lesson_location': '', 'cmi.suspend_data': '', 'cmi.core.total_time': '0000:00:00.00'}
+                    : {'cmi.completion_status': 'unknown', 'cmi.success_status': 'unknown', 'cmi.location': '', 'cmi.suspend_data': '', 'cmi.total_time': 'PT0S'};
+  for (const k in dflt) if (!(k in d)) d[k] = dflt[k];
+  cur = {item: it, data: d, err: 0, init: false, is12};
+  $('log').innerHTML = '';
+  logLine(`▶ ${it.title}${resume ? ' (reanudando)' : ''}`);
+  document.querySelectorAll('#toc button').forEach(b => b.classList.toggle('on', b.dataset.id === it.id));
+  renderState();
+}
+
+function finishCurrent() {
+  if (cur && cur.init) { addSessionTime(); saveData(); }
+}
+
+// Suma session_time a total_time al terminar
+function addSessionTime() {
+  const d = cur.data;
+  if (cur.is12) {
+    const s = d['cmi.core.session_time']; if (!s) return;
+    const sec = t => { const m = /(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(t || ''); return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : 0; };
+    const tot = sec(d['cmi.core.total_time']) + sec(s);
+    const h = Math.floor(tot / 3600), m = Math.floor(tot % 3600 / 60), x = (tot % 60).toFixed(2);
+    d['cmi.core.total_time'] = `${String(h).padStart(4, '0')}:${String(m).padStart(2, '0')}:${x.padStart(5, '0')}`;
+    delete d['cmi.core.session_time'];
+  } else {
+    const s = d['cmi.session_time']; if (!s) return;
+    const sec = t => { const m = /^P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?)?$/.exec(t || ''); return m ? (+m[1] || 0) * 31536000 + (+m[2] || 0) * 2592000 + (+m[3] || 0) * 86400 + (+m[4] || 0) * 3600 + (+m[5] || 0) * 60 + (+m[6] || 0) : 0; };
+    const tot = sec(d['cmi.total_time']) + sec(s);
+    d['cmi.total_time'] = `PT${Math.floor(tot / 3600)}H${Math.floor(tot % 3600 / 60)}M${(tot % 60).toFixed(2)}S`;
+    delete d['cmi.session_time'];
+  }
+}
+
+// ---------- Panel de estado y registro ----------
+function renderState() {
+  if (!cur) return;
+  const d = cur.data;
+  const rows = cur.is12 ? [
+    ['Estado', d['cmi.core.lesson_status']], ['Nota', d['cmi.core.score.raw'] ? `${d['cmi.core.score.raw']}${d['cmi.core.score.max'] ? ' / ' + d['cmi.core.score.max'] : ''}` : '—'],
+    ['Posición', d['cmi.core.lesson_location'] || '—'], ['Tiempo total', d['cmi.core.total_time']], ['Salida', d['cmi.core.exit'] || '—'],
+    ['Datos guardados', d['cmi.suspend_data'] ? d['cmi.suspend_data'].length + ' caracteres' : '—'],
+  ] : [
+    ['Finalización', d['cmi.completion_status']], ['Superado', d['cmi.success_status']],
+    ['Nota', d['cmi.score.scaled'] ? Math.round(d['cmi.score.scaled'] * 100) + ' %' : d['cmi.score.raw'] ? `${d['cmi.score.raw']}${d['cmi.score.max'] ? ' / ' + d['cmi.score.max'] : ''}` : '—'],
+    ['Progreso', d['cmi.progress_measure'] ? Math.round(d['cmi.progress_measure'] * 100) + ' %' : '—'],
+    ['Posición', d['cmi.location'] || '—'], ['Tiempo total', d['cmi.total_time']], ['Salida', d['cmi.exit'] || '—'],
+    ['Datos guardados', d['cmi.suspend_data'] ? d['cmi.suspend_data'].length + ' caracteres' : '—'],
+  ];
+  $('state').innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
+}
+let logN = 0;
+function logLine(t, cls) {
+  const log = $('log');
+  const s = document.createElement('span'); if (cls) s.className = cls;
+  s.textContent = t + '\n'; log.append(s);
+  if (++logN > 400) { log.firstChild.remove(); logN--; }
+  log.scrollTop = log.scrollHeight;
+}
+const short = v => { v = String(v); return v.length > 80 ? v.slice(0, 80) + '…' : v; };
+
+// ---------- API SCORM (1.2 y 2004) ----------
+const ERR = {0: 'Sin error', 101: 'Excepción general', 103: 'Ya inicializado', 104: 'Ya terminado', 112: 'Terminación antes de inicializar',
+  122: 'Lectura antes de inicializar', 123: 'Lectura tras terminar', 132: 'Escritura antes de inicializar', 133: 'Escritura tras terminar',
+  201: 'Argumento no válido', 301: 'No inicializado', 401: 'Elemento no implementado', 403: 'Valor no inicializado', 404: 'Elemento de solo lectura', 405: 'Elemento de solo escritura'};
+const RO = /(_children|_count|_version|student_id|student_name|learner_id|learner_name|credit|\.entry$|total_time|lesson_mode|cmi\.mode|launch_data|mastery_score|scaled_passing_score|completion_threshold)$/;
+
+function get(k) {
+  if (!cur) return '';
+  const d = cur.data;
+  if (k === 'cmi._version') return cur.is12 ? '3.4' : '1.0';
+  const cnt = /^(.*)\._count$/.exec(k);
+  if (cnt) {
+    const re = new RegExp('^' + cnt[1].replace(/\./g, '\\.') + '\\.(\\d+)\\.');
+    let m = -1; for (const key in d) { const r = re.exec(key); if (r) m = Math.max(m, +r[1]); }
+    return String(m + 1);
+  }
+  if (/\.(exit|session_time)$/.test(k)) { cur.err = 405; return ''; }
+  if (k in d) return String(d[k]);
+  return '';
+}
+function set(k, v) {
+  if (!cur) return false;
+  if (RO.test(k)) { cur.err = 404; return false; }
+  cur.data[k] = String(v);
+  return true;
+}
+
+function makeApi(is12) {
+  const wrap = (name, fn) => (...a) => {
+    if (!cur) return is12 ? 'false' : 'false';
+    let r;
+    try { r = fn(...a); } catch (e) { cur.err = 101; r = 'false'; }
+    const isSet = /SetValue/.test(name);
+    const quiet = /GetLastError|GetErrorString|GetDiagnostic/.test(name);
+    if (!quiet) logLine(`${name}(${a.map(x => JSON.stringify(short(x))).join(', ')})${isSet ? '' : ' → ' + JSON.stringify(short(r))}`, isSet ? 'set' : (r === 'false' ? 'err' : ''));
+    if (isSet || /Commit|Finish|Terminate/.test(name)) renderState();
+    return r;
+  };
+  const init = () => { cur.err = 0; if (cur.init) { cur.err = is12 ? 101 : 103; return 'false'; } cur.init = true; if (is12 && cur.data['cmi.core.lesson_status'] === 'not attempted') cur.data['cmi.core.lesson_status'] = 'incomplete'; return 'true'; };
+  const fin = () => { cur.err = 0; if (!cur.init) { cur.err = is12 ? 301 : 112; return 'false'; } addSessionTime(); saveData(); cur.init = false; cur.done = true; return 'true'; };
+  const g = k => { cur.err = 0; if (!cur.init) { cur.err = is12 ? 301 : 122; return ''; } return get(k); };
+  const s = (k, v) => { cur.err = 0; if (!cur.init) { cur.err = is12 ? 301 : 132; return 'false'; } return set(k, v) ? 'true' : 'false'; };
+  const c = () => { cur.err = 0; saveData(); return 'true'; };
+  const le = () => String(cur ? cur.err : 0);
+  const es = n => ERR[n] || '';
+  return is12
+    ? {LMSInitialize: wrap('LMSInitialize', init), LMSFinish: wrap('LMSFinish', fin), LMSGetValue: wrap('LMSGetValue', g), LMSSetValue: wrap('LMSSetValue', s),
+       LMSCommit: wrap('LMSCommit', c), LMSGetLastError: wrap('LMSGetLastError', le), LMSGetErrorString: wrap('LMSGetErrorString', es), LMSGetDiagnostic: wrap('LMSGetDiagnostic', es)}
+    : {Initialize: wrap('Initialize', init), Terminate: wrap('Terminate', fin), GetValue: wrap('GetValue', g), SetValue: wrap('SetValue', s),
+       Commit: wrap('Commit', c), GetLastError: wrap('GetLastError', le), GetErrorString: wrap('GetErrorString', es), GetDiagnostic: wrap('GetDiagnostic', es), version: '1.0'};
+}
+window.API = makeApi(true);
+window.API_1484_11 = makeApi(false);
+// Si el contenido usa la otra versión de la API, se cambia el modelo de datos sin recargar
+for (const [name, is12] of [['API', true], ['API_1484_11', false]]) {
+  const api = window[name], initFn = is12 ? 'LMSInitialize' : 'Initialize', orig = api[initFn];
+  api[initFn] = (...a) => {
+    if (cur && !cur.init && cur.is12 !== is12) { pkg.version = is12 ? 'SCORM 1.2' : 'SCORM 2004'; $('ver').textContent = pkg.version; prepare(cur.item); }
+    return orig(...a);
+  };
+}
+
+// ---------- Botones ----------
+$('reload').onclick = () => cur && launch(cur.item);
+$('close').onclick = () => closePkg();
+$('full').onclick = () => { const s = $('stage'); (s.requestFullscreen ? s.requestFullscreen() : Promise.reject()).catch(() => {}); };
+$('reset').onclick = () => {
+  if (!pkg) return;
+  try { Object.keys(localStorage).filter(k => k.startsWith(pkg.key + ':')).forEach(k => localStorage.removeItem(k)); } catch {}
+  const it = cur?.item; if (cur) cur.init = false; cur = null;
+  if (it) launch(it);
+};
+function closePkg() {
+  finishCurrent(); cur = null; pkg = null;
+  const f = $('frame'); f.src = 'about:blank'; f.hidden = true;
+  $('drop').hidden = false; document.body.classList.remove('loaded');
+  $('sub').textContent = 'Arrastra un paquete .zip para verlo';
+}
+addEventListener('beforeunload', finishCurrent);
+}
+</script>
+</body>

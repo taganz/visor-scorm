@@ -1,0 +1,33 @@
+VISOR SCORM
+===========
+
+Página para abrir y ver paquetes SCORM (.zip) en el navegador, sin LMS.
+Todo se procesa en tu propio navegador: el paquete no se sube a ningún sitio.
+
+Archivos:
+  index.html    -> la página del visor
+  sw.js         -> service worker que sirve los archivos del zip
+  jszip.min.js  -> librería para descomprimir el zip
+
+CÓMO ABRIRLO
+------------
+El navegador no permite service workers abriendo index.html con doble clic
+(file://). Hay que servir la carpeta. Cualquiera de estas opciones vale:
+
+  1. Con Python (Windows, Mac o Linux), dentro de esta carpeta:
+        python -m http.server 8000
+     y abre http://localhost:8000 en Chrome, Edge o Firefox.
+
+  2. Con VS Code: extensión "Live Server" -> clic derecho en index.html ->
+     "Open with Live Server".
+
+  3. Subiendo la carpeta a cualquier web con https (por ejemplo GitHub Pages).
+
+USO
+---
+  - Arrastra el .zip a la página o pulsa "Abrir paquete…".
+  - A la izquierda: índice de lecciones, estado SCORM (nota, estado,
+    tiempo…) y el registro de todas las llamadas a la API.
+  - El progreso se guarda en el navegador; "Reiniciar progreso" lo borra.
+  - Compatible con SCORM 1.2 y SCORM 2004 (Storyline, Rise, iSpring,
+    Captivate…). Si el zip no tiene imsmanifest.xml, abre su index.html.
